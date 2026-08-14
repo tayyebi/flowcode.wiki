@@ -217,26 +217,35 @@ end
 Compiles to **`FC_OP_CALL`** carrying the name `http.get`.
 
 **The parameters do not reach the bytecode.** `url` and `accept` are discarded by
-the compiler. The instruction is nothing but the name.
+the compiler — the instruction is nothing but the name. A plugin has no way to
+read `url = "https://example.com"`; if it needs that address, the address has to
+be *in the token*, not in the source's parameters. See
+[Plugins and Integrations](Plugins-and-Integrations) for what this means in
+practice.
 
-**And the call's result is discarded too.** The plugin receives the current token
-and returns a new one, but the VM throws that return value away — only
-`transform` updates the token. So this fails:
+**The plugin's return value does become the next token**, the same as
+`transform`:
 
 ```
+step url:
+    emit
+        value = "https://example.com"
+end
+
 step page:
-    http.get        ← result discarded
+    http.get        ← whatever the plugin returns is now the token
 end
 
 step saved:
-    store set       ← FC_ERR_MISSING_TOKEN: nothing produced a token
+    store set
         key = "page"
 end
 ```
 
-A call today is a side effect with no output. To move a value along, use
-`transform`. Between the discarded parameters and the discarded result, a call is
-currently a bare name that triggers a plugin and returns nothing.
+The built-in stubs make this easy to miss: since a stub always echoes the token
+it was given, a call to `http.get` under the default CLI plugins looks like a
+no-op — it is, until a real plugin is loaded. See
+[Plugins and Integrations](Plugins-and-Integrations) for a working `http.get`.
 
 The name must contain a dot. `webhook` is the one exception, accepted bare
 because it is the standard trigger name.
@@ -262,16 +271,22 @@ end
 
 Compiles to **`FC_OP_TRANSFORM`** carrying the name `validate.order`.
 
-At runtime the name is looked up in the same plugin registry as a call. Two
-differences matter:
+At runtime the name is looked up in the same plugin registry as a call, and its
+result becomes the new token exactly like a call's does. The one difference is
+what happens when the name is not registered:
 
-- **A transform's result becomes the new token.** A call's result is discarded.
-  Transform is the only way to move a value forward.
+- **A call with no matching plugin halts the run** with `FC_ERR_PLUGIN_NOT_FOUND`.
 - **A transform with no matching plugin passes the token through and keeps
-  going**, where a call would halt. Transforms are safe by default; calls are not.
+  going.** Transforms are safe by default; calls are not.
 
 The flip side of that safety: an unregistered transform is completely silent. The
-run succeeds and the step does nothing.
+run succeeds and the step does nothing. If a `transform` seems to have no effect,
+confirm the name is actually registered — nothing will tell you it was not.
+
+Given that a call and a transform now behave the same way for the token, the
+practical difference is which failure mode you want: `transform` for a step
+that is fine being skipped, a dotted call for one that should halt the workflow
+if the integration is missing.
 
 Bare `transform` with no name is an explicit identity step.
 
@@ -397,18 +412,28 @@ recognized keywords that compile to nothing.
         stop
 ```
 
-Marks the end of a path. **Compiles to nothing**, and everything after it is
-treated as unreachable:
+Marks the end of a path. **Compiles to nothing**, and everything after it up to
+the next `step` or the next `match` arm (`name ->`) is treated as unreachable:
 
 ```
 warning: line 61: unreachable code after stop
 ```
 
-Be careful here. The compiler's unreachable-detection does not reset at the next
-`step`, so **a `stop` anywhere in a `match` branch silently discards the entire
-rest of the file.** The shipped `customer-onboarding` sample emits seven such
-warnings for exactly this reason. Until that is fixed, avoid `stop` unless it is
-genuinely the last thing in the workflow.
+That reset point matters: `stop` ends the *current* branch, not the file. Code
+in the next `step`, or the next arm of the same `match`, is reachable and
+compiles normally.
+
+```
+match reviewed.status
+    rejected ->
+        email.send
+        stop
+    approved ->
+        step approved:      ← reachable; stop only ended the rejected arm
+            transform merge
+        end
+end
+```
 
 `else` and `default` are recognized keywords that compile to nothing.
 
@@ -449,13 +474,13 @@ Use it to express that ordering does not matter. Do not use it expecting speed.
 | `end` | — | Block close |
 | `emit` | `FC_OP_EMIT` | Uses `value`; defaults to `complete` |
 | `store` | `FC_OP_STORE` | Uses `key`; defaults to `last_token` |
-| `a.b` | `FC_OP_CALL` | Params **and result** discarded; missing plugin halts |
-| `transform X` | `FC_OP_TRANSFORM` | Result becomes the token; missing plugin passes through |
+| `a.b` | `FC_OP_CALL` | Params discarded; result becomes token; missing plugin halts |
+| `transform X` | `FC_OP_TRANSFORM` | Params discarded; result becomes token; missing plugin passes through |
 | `await` | `FC_OP_AWAIT` | Does not actually suspend |
 | `match X` | `FC_OP_ROUTE` | Jumps to next instruction; does not branch |
 | `loop X in Y` | `FC_OP_LOOP` | Jumps to next instruction; does not iterate |
 | `on_error X` | `FC_OP_STORE` | Records intent only |
-| `stop` | — | Discards the rest of the file |
+| `stop` | — | Discards the rest of the current branch |
 | `parallel:` | — | Runs sequentially |
 | `cron`, `schedule` | — | Documentation |
 | `continue`, `break` | — | Documentation |

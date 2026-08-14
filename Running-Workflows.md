@@ -163,7 +163,8 @@ When a workflow does not do what you expect:
 1. **Re-read the compile warnings.** Most surprises originate at compile time,
    and `fcc` exits 0 despite them.
 2. **Check the instruction count** in the `.fcb` header (offset `0x08`). Far
-   fewer than expected usually means a `stop` discarded the rest of the file.
+   fewer than expected usually means a `stop` ended a branch earlier than
+   intended — check for a missing `step`/arm boundary right after it.
 3. **Run with `--strict`** to see which integrations are missing rather than
    silently stubbed.
 4. **Remember what does not happen yet**: `match` falls through all branches,

@@ -61,37 +61,30 @@ what they express does not execute yet.
 
 The clearest way to see this is to compare source size to compiled size:
 
-| Sample | Source lines | Instructions | Lines dropped after `stop` |
-|--------|-------------:|-------------:|---------------------------:|
-| `hello-world` | 12 | 2 | 0 |
-| `url-to-markdown` | 92 | 16 | 0 |
-| `customer-onboarding` | 102 | 9 | 7 |
-| `iot-streaming-automation` | 209 | 29 | 0 |
-| `multi-agent-content-pipeline` | 201 | 19 | 11 |
-| `ecommerce-order-pipeline` | 258 | 16 | 28 |
-| `approval-chain-escalation` | 266 | 21 | 19 |
-| `saas-data-sync-engine` | 273 | 38 | 0 |
+| Sample | Source lines | Instructions |
+|--------|-------------:|-------------:|
+| `hello-world` | 12 | 2 |
+| `url-to-markdown` | 92 | 16 |
+| `customer-onboarding` | 102 | 16 |
+| `multi-agent-content-pipeline` | 201 | 26 |
+| `iot-streaming-automation` | 209 | 29 |
+| `saas-data-sync-engine` | 273 | 38 |
+| `approval-chain-escalation` | 266 | 37 |
+| `ecommerce-order-pipeline` | 258 | 37 |
 
-Most of the shrinkage is expected and healthy — `step`, `use`, `end`, and every
-`key = value` line are structural and produce no instruction.
+The shrinkage is expected and healthy: `step`, `use`, `end`, `workflow:`, and
+every `key = value` line are structural and produce no instruction — a `match`
+or `on_error` block full of parameters compiles down to just its directive
+lines. Run `fcc` on any sample yourself and read the diagnostics; none of them
+currently warn.
 
-But the last column is not. Those samples contain a `stop` inside a `match`
-branch, and because the compiler's unreachable-code check never resets, **the
-entire rest of the file is discarded.** `ecommerce-order-pipeline` compiles to 16
-instructions from 258 lines and warns 28 times. Compile it yourself and you will
-see them:
-
-```bash
-fcc samples/ecommerce-order-pipeline/order.fc /tmp/order.fcb
-```
-
-So when you run a sample and it exits 0, that means the surviving instructions
-executed. It does not mean the workflow you read on screen ran.
-
-Also remember, for every sample:
+So when you run a sample and it exits 0, that means every directive in the file
+compiled to an instruction and ran. What still does not match the *reading* of
+the file:
 
 - The `http.*`, `email.*`, `ai.*` and friends are no-I/O stubs under the CLI.
-  Nothing is fetched or sent.
+  Nothing is fetched or sent, so a call or transform to any of them just echoes
+  its input token back.
 - `match` falls through every branch; `loop` runs its body once.
 - The `{{ }}` templates are stored literally.
 - The results go into an in-memory store that is destroyed when the process

@@ -18,9 +18,8 @@ does something other than what it reads like.
 | `parallel:` | Run concurrently | Runs sequentially |
 | `on_error retry = 3` | Retry on failure | Records the intent; never retries |
 | `url = "…"` | Pass a parameter | Discarded at compile time |
-| `http.get` then `store` | Save what was fetched | Call's result is discarded; store fails |
 | `key = "x.{{y.id}}"` | Interpolate | Stores the literal braces |
-| `stop` | End this path | Discards the **rest of the file** |
+| `stop` | End this path | Ends **this branch**; later steps and other `match` arms still run |
 | `trigger: webhook "…"` | Listen for requests | Nothing listens |
 
 ## The details
@@ -100,38 +99,16 @@ parameters are dropped by the compiler, and the plugin ABI
 receive them anyway.
 
 Only four things become arguments in the whole language: `emit`'s `value`,
-`store`'s `key`, the name after `transform`, and a call's name.
+`store`'s `key`, the name after `transform`, and a call's name. A plugin's
+*result* is not affected by this — both a call and a `transform` install
+whatever the plugin returns as the next token — but its *input configuration*
+has nowhere to travel except inside that token.
 
 **Working within it:** one plugin per concrete job. `fetch.productPage` that
-knows its own URL, rather than a general `http.get` you hoped to configure. Or
-pass configuration through the token, which every plugin does receive.
-
-### A plugin call's result is discarded
-
-The VM invokes a call's plugin and then throws away the token it returned. Only
-`emit` and `transform` change the current token.
-
-So the most natural thing you would write does not work:
-
-```
-step page:
-    http.get          ← runs, result discarded
-end
-step saved:
-    store set         ← FC_ERR_MISSING_TOKEN — nothing produced a token
-        key = "page"
-end
-```
-
-Combined with discarded parameters, a call today is a bare name that triggers a
-side effect and yields nothing. It cannot take input configuration or return
-output.
-
-**Working within it:** invoke anything that must produce data as a `transform`
-instead of a dotted call. The same plugin function can be registered under both
-names. Note that the CLI's `{}` default token hides this in the samples — they
-store the seeded empty token rather than any fetched content, which is why they
-run cleanly while doing nothing.
+knows its own URL, rather than a general `http.get` you hoped to configure with
+`url = "…"`. Or pass the configuration through the token itself, which every
+plugin does receive — `http.get` in [`plugins/os/`](https://github.com/tayyebi/flowcode/tree/main/plugins/os)
+does exactly this, taking the URL as the token's text.
 
 ### `{{ }}` templates are not substituted
 
@@ -149,18 +126,28 @@ not `order.4711`.
 the same key is at least predictable; one that stores under a literal
 `{{...}}` key looks correct and is not.
 
-### `stop` discards the rest of the file
+### `stop` ends a branch, not the file
 
-After a `stop`, every subsequent line is dropped as unreachable — and the check
-does **not** reset at the next `step`. So a `stop` inside one `match` branch
-silently deletes the entire remainder of your workflow.
+After a `stop`, subsequent lines are dropped as unreachable up to the next
+`step` or the next `match` arm (`name ->`) — either one marks the start of a new
+branch and clears the unreachable state. So `stop` correctly ends the branch it
+appears in without discarding anything after it.
 
-The shipped `customer-onboarding` sample hits this: it emits seven
-`unreachable code after stop` warnings and compiles to far less than it appears
-to contain.
+```
+match reviewed.status
+    rejected ->
+        email.send
+        stop
+    approved ->
+        step approved:      ← reachable; a sibling branch, not "the rest of the file"
+            transform merge
+        end
+end
+```
 
-**Working within it:** do not use `stop` unless it is genuinely the last thing in
-the file. Watch for `unreachable code after stop` warnings — they are the symptom.
+Watch for `unreachable code after stop` warnings anyway — they mean a line was
+genuinely dropped, which is usually a sign a `step` or `->` boundary is missing
+where you expected one.
 
 ### There is no way to read state
 
@@ -219,9 +206,9 @@ put prose in a README beside the workflow.
 
 It is a short list, but it is solid:
 
-- **`emit` → `transform` → `store`** — a single value flowing through a sequence
-  of named steps is fully implemented and dependable. Note the shape: `transform`,
-  not calls, is what carries data.
+- **`emit` → call/`transform` → `store`** — a single value flowing through a
+  sequence of named steps, each able to replace it with a plugin's result, is
+  fully implemented and dependable.
 - **Plugin dispatch by name**, with a clear distinction between calls (halt if
   missing) and transforms (pass through if missing).
 - **Bytecode validation** — headers, versions, opcodes, and every argument
@@ -231,16 +218,17 @@ It is a short list, but it is solid:
 - **Determinism** — same bytecode, same behavior, every time. No concurrency, no
   scheduling nondeterminism.
 
-A linear pipeline of `emit` and `transform` steps is the shape Flowcode executes
-faithfully today. Branching, iteration, waiting, parameterization, and
-data-producing calls are the shape it currently only *describes*.
+A linear pipeline of plugin-backed steps is the shape Flowcode executes
+faithfully today. Branching, iteration, waiting, and parameterizing a step from
+the workflow source rather than the token are the shape it currently only
+*describes*.
 
 ## Using Flowcode anyway
 
 It is genuinely useful for:
 
 - **Sketching automation** in a notation non-programmers can read and review.
-- **Linear pipelines** where each data-carrying step is a `transform`.
+- **Linear pipelines** of plugin calls, one plugin per concrete job.
 - **Embedding a small deterministic sequencer** in a C application.
 
 It is not ready for workflows where a wrong branch, a skipped retry, or a

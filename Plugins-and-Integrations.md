@@ -112,18 +112,16 @@ Rules for the output token:
   stack buffer is not.
 - `in` may be `NULL` if nothing has produced a token yet. Check it.
 
-### A call's output is thrown away
+### A call's output becomes the next token
 
-Worth stating on its own, because it shapes how you must write plugins: **when a
-plugin is invoked by a call instruction (`http.get`), the VM discards whatever you
-write to `out`.** The token is unchanged and the next step sees whatever came
-before.
+Whether a plugin is invoked as a dotted call (`http.get`) or as `transform`,
+what you write to `out` becomes the current token for the next step. The only
+difference between the two instruction types is what happens when the name is
+not registered — a call halts, a transform passes the incoming token through.
+See [Execution Model](Execution-Model) for the full picture.
 
-Only `transform` installs a plugin's result as the new token.
-
-The practical rule: if a plugin needs to *produce* data for later steps, the
-workflow must invoke it as a `transform`, not as a dotted call. A plugin can be
-registered under both names if you need both behaviors.
+If your plugin leaves `out` empty (`out->value == NULL`), the VM leaves the
+token as it was — that is what lets the built-in stubs be true pass-throughs.
 
 ### Loading and registering
 
@@ -137,63 +135,44 @@ fc_plugins_load(plugins, "./libhttp.so");        /* from a shared library */
 fc_plugins_register(plugins, "acme.doThing", my_fn);  /* directly, no library */
 ```
 
-`fc_plugins_load` reads the library's descriptor and adds every name it exports.
-`fc_plugins_register` adds a single function you already have — simpler, and
-worth preferring when your integrations are compiled into the host anyway.
+`fc_plugins_load` reads the library's descriptor and registers every name it
+exports, one by one, through the same path as `fc_plugins_register` — so
+loading a library **replaces** any existing registration under the same name.
 
-### Ordering matters more than you would expect
-
-The two functions do not behave the same way about names that already exist:
-
-- **`fc_plugins_register` replaces** an existing entry with the same name.
-- **`fc_plugins_load` appends** without checking for duplicates.
-
-And name resolution returns the **first** match in registration order.
-
-The consequence is a trap. This does *not* give you a real `http.get`:
+That cuts both ways, and the order you call things in is what decides the
+outcome. This gives you your real plugin:
 
 ```c
-fc_plugins_register_builtins(plugins);      /* stubs occupy the early slots */
-fc_plugins_load(plugins, "./libhttp.so");   /* appended after — never resolved */
+fc_plugins_register_builtins(plugins);      /* stubs registered first */
+fc_plugins_load(plugins, "./libhttp.so");   /* http.get replaced by yours */
 ```
 
-The stub was registered first, so the stub is what runs. Your library is loaded
-and ignored. (The project README currently shows this exact ordering and
-describes it as the real plugin winning. It does not.)
-
-Swapping the order does not help either — `fc_plugins_register_builtins` uses
-`register`, so calling it *after* `load` replaces your loaded plugin instead. A
-loaded library never beats the builtins in either order.
-
-Two approaches that do work:
+This silently gives it back to the stub:
 
 ```c
-/* 1. Skip the builtins entirely and provide every name yourself. */
-fc_plugins_load(plugins, "./libhttp.so");
+fc_plugins_load(plugins, "./libhttp.so");   /* your http.get registered */
+fc_plugins_register_builtins(plugins);      /* http.get replaced by the stub —
+                                              * register_builtins re-registers
+                                              * every standard name it defines,
+                                              * unconditionally */
 ```
 
-```c
-/* 2. Keep the builtins for the names you don't implement, and use
-      register — which replaces — for the ones you do. */
-fc_plugins_register_builtins(plugins);
-fc_plugins_register(plugins, "http.get", my_http_get);   /* wins */
-```
-
-The dependable rule: **`fc_plugins_register` always wins; `fc_plugins_load` only
-wins over a name nothing else has claimed.** If you are loading libraries, do not
-register the builtins at all.
+The dependable rule: **whichever you call last wins, for every name it
+defines.** Register the builtins first, then load real plugins over them — never
+the other way around.
 
 ## Transforms
 
-`transform validate.order` resolves against the same registry as a call. Write
-one exactly as above, exporting the name `validate.order`.
+`transform validate.order` resolves against the same registry as a call, and its
+result becomes the token exactly like a call's does. Write one exactly as above,
+exporting the name `validate.order`.
 
-The two differences:
+The one difference is what happens when the name is not registered:
 
-| | Result | Plugin missing |
-|---|---|---|
-| Call (`http.get`) | **Discarded** | **Halt** |
-| Transform | Becomes the new token | Pass token through, continue |
+| | Plugin missing |
+|---|---|
+| Call (`http.get`) | **Halt** |
+| Transform | Pass token through, continue |
 
 So an unimplemented transform is invisible — the workflow runs and quietly does
 nothing at that step. If a transform seems to have no effect, check that the name
@@ -267,3 +246,19 @@ rather than a general `http.get` you hoped to configure with a `url` parameter.
 
 **Expect to write the host.** The CLI validates workflows. Running them for real
 is a program you write.
+
+## A worked example: `plugins/os/`
+
+The repository ships one real, loadable plugin library —
+[`plugins/os/`](https://github.com/tayyebi/flowcode/tree/main/plugins/os) —
+built from two primitives: `os.print` writes the token to stdout, and `os.exec`
+runs the token's text as a shell command and captures its output. `http.get`
+and `webhook` are assembled on top of `os.exec`: `http.get` shells out to
+`curl`, falling back to `wget`, falling back to `python3`, whichever is on
+`PATH`; `webhook` does the same with `nc` and `python3` to wait for one
+incoming request.
+
+It is not linked into `flowcode` — build it separately with `make plugins` and
+load it explicitly, exactly as shown above. See its README for why, and for the
+shell-injection handling that matters once a plugin's argument is workflow data
+rather than a fixed string.

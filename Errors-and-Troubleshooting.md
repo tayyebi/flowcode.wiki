@@ -50,9 +50,10 @@ error: workflow failed at instruction 0: FC_ERR_MISSING_TOKEN — store requires
 Add an `emit` before the `store`, or drop `--strict` — the CLI's default mode
 seeds an empty `{}` token that satisfies this.
 
-A common variant: you *did* put a plugin call before the `store` and still get
-this. Plugin calls discard their result, so they do not produce a token. Use
-`transform` for any step whose output you need.
+A call or transform's plugin returning `FC_PLUGIN_OK` with an empty `out` (no
+`value` set) also leaves this unresolved — the VM keeps whatever token existed
+before the call rather than clearing it, so this specific error from *after* a
+call usually means nothing had produced a token even earlier in the run.
 
 Embedders see this more often, since `fc_vm_*` gets no default token. Call
 `fc_vm_set_default_token` if you need one.
@@ -165,19 +166,22 @@ run suddenly fails with `FC_ERR_PLUGIN_NOT_FOUND`, stubs were doing the work.
 **3. Your lines were dropped at compile time.** Re-read the warnings. `fcc` exits
 0 even when it did not understand most of your file.
 
-**4. A `stop` discarded the rest of the file.** Check the instruction count at
-offset `0x08` of the `.fcb` against the number of directives you wrote.
+**4. A `stop` ended the branch you were reading, and you missed the sibling
+branch or step that runs instead.** Check the instruction count at offset
+`0x08` of the `.fcb` against the number of directives you wrote.
 
 **5. A transform silently passed through.** An unregistered transform name is not
 an error — the token flows on unchanged and the run succeeds. Nothing warns.
 
-**6. You stored the seeded token, not your data.** Plugin calls discard their
-result, so a `store` after `http.get` saves the CLI's empty `{}` token. Only
-`emit` and `transform` set the token.
+**6. A call or transform's plugin is a stub.** The built-in `http.get` and
+friends always return the incoming token unchanged — under the default CLI
+plugins, `http.get` cannot produce new data no matter how it's invoked, because
+nothing real is registered under that name. Confirm with `--strict`.
 
 **7. You expected a feature that is not implemented.** `match` falls through all
 branches, `loop` runs its body once, `await` does not wait, `{{ }}` is not
-substituted, call parameters are discarded, and `parallel` is sequential. See
+substituted, call/transform parameters are discarded, and `parallel` runs
+sequentially. See
 [Current Limitations](Current-Limitations).
 
 ## Getting more detail

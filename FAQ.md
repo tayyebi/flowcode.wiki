@@ -46,10 +46,11 @@ iterate. Put the iteration inside a plugin.
 
 ### Why does `store` after `http.get` say `FC_ERR_MISSING_TOKEN`?
 
-Because a plugin call's result is discarded — the VM invokes the plugin and
-throws away what it returned. Only `emit` and `transform` set the token. Invoke
-anything that must produce data as a `transform` instead. See
-[Current Limitations](Current-Limitations).
+Most likely nothing had produced a token *before* the call either — a call's
+plugin result does become the token, but under the CLI's default stubs
+`http.get` only ever echoes what it was given, so if nothing came before it
+there is still nothing to store. Add an `emit` earlier, or load a real
+`http.get` plugin. See [Plugins and Integrations](Plugins-and-Integrations).
 
 ### Why is my `{{ }}` template showing up literally?
 
@@ -63,10 +64,12 @@ receive them. Only four things become arguments in the whole language: `emit`'s
 `value`, `store`'s `key`, the name after `transform`, and a call's name. Write one
 plugin per concrete job instead.
 
-### Why did most of my workflow disappear?
+### Why did a chunk of my workflow disappear?
 
-Almost certainly a `stop`. The compiler's unreachable-code check does not reset at
-the next `step`, so one `stop` in a `match` branch discards the rest of the file.
+Likely a `stop` — everything up to the next `step` or the next `match` arm is
+dropped as unreachable. If a section you expected to run is missing, check
+whether it comes right after a `stop` with no `step`/`arrow` boundary in
+between.
 Look for `unreachable code after stop` warnings.
 
 ### `fcc` printed warnings but exited 0. Is that a bug?

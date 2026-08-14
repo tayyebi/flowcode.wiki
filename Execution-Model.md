@@ -158,33 +158,32 @@ It receives the current token and produces the next one. That is the entire
 interface — which is why call parameters do not matter to the runtime: there is
 nowhere in the ABI to put them.
 
-The two instruction types differ in two ways that matter a great deal:
-
-| | Result | Plugin missing |
-|---|---|---|
-| `FC_OP_CALL` | **Discarded** — token unchanged | **Halt** — `FC_ERR_PLUGIN_NOT_FOUND` |
-| `FC_OP_TRANSFORM` | Becomes the new token | Pass token through, continue |
-
-The first row is easy to miss and hard to debug. The VM invokes a call's plugin
-and then throws away what it returned. A call is a side effect; it cannot produce
-a value.
-
-So the intuitive pipeline does not work:
+A call's return value becomes the current token, the same as a transform's —
+this pipeline works as written:
 
 ```
 step page:
-    http.get          ← runs, result discarded
+    http.get          ← whatever the plugin returns is now the token
 end
 step saved:
-    store set         ← FC_ERR_MISSING_TOKEN
+    store set
         key = "page"
 end
 ```
 
-Only `emit` and `transform` put a value into the token. Anything that needs to
-produce data for a later step must be written as a `transform`.
+The one place the two instruction types differ is what happens when the name
+resolves to nothing:
 
-See [Plugins and Integrations](Plugins-and-Integrations).
+| | Plugin missing |
+|---|---|
+| `FC_OP_CALL` | **Halt** — `FC_ERR_PLUGIN_NOT_FOUND` |
+| `FC_OP_TRANSFORM` | Pass the token through unchanged, continue |
+
+So the choice between a dotted call and `transform` is a choice about failure
+mode: a call halts the workflow if the integration is missing; a transform
+degrades silently. Neither one receives the source's parameters — see
+[Plugins and Integrations](Plugins-and-Integrations) for what a plugin can
+actually see.
 
 ## Limits
 

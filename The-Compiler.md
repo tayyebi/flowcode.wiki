@@ -100,10 +100,10 @@ likelihood:
 
 **`unreachable code after stop`**
 
-Everything after a `stop` is dropped. Because the check does not reset at the
-next `step`, **one `stop` inside a `match` branch discards the entire rest of the
-file** — often dozens of instructions. If you see a cluster of these, your
-workflow is much smaller than you think it is.
+Everything between a `stop` and the next `step` or the next `match` arm
+(`name ->`) is dropped — `stop` ends the branch it appears in. If you see this
+warning, check that a `step` or arm boundary follows where you expect one; a
+missing boundary is the only way this drops more than the intended branch.
 
 **`on_error block with no strategy (retry, timeout, or fallback)`**
 
@@ -161,9 +161,10 @@ the name after `transform`, and the plugin name of a call. Everything else —
 Also correct. Templates are not substituted. See
 [Current Limitations](Current-Limitations).
 
-**"My file compiled but the program is nearly empty."**
+**"My file compiled but the program is smaller than I expected."**
 
-Either a `stop` discarded the rest of the file, or most of your lines warned.
+Either a `stop` ended a branch earlier than you meant it to — check for a
+missing `step`/arm boundary right after it — or most of your lines warned.
 Both show up in the diagnostics.
 
 ## Next

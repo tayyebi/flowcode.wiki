@@ -132,12 +132,10 @@ surprise, so the stubs are the deliberate default.
 To get real behavior you load a plugin library that exports `http.get`. That is
 covered in [Plugins and Integrations](Plugins-and-Integrations).
 
-There is a second, subtler thing to notice here. Even with a real `http.get`
-plugin, that `store` would **not** save the fetched page: the runtime discards a
-call's return value. What it stores is the empty `{}` token the CLI seeds at
-startup. Only `emit` and `transform` set the token — see
-[Execution Model](Execution-Model#the-token). This is the kind of gap that makes
-[Current Limitations](Current-Limitations) worth reading early.
+With a real `http.get` plugin loaded, that `store` *would* save the fetched
+page — a plugin's return value becomes the token whether it is invoked as a
+call or as `transform`. See [Execution Model](Execution-Model#the-token). What
+this example is missing is only the plugin itself.
 
 To prove to yourself that the stubs are what ran, use strict mode, which turns
 them off:
