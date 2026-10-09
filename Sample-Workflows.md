@@ -1,45 +1,28 @@
 # Sample Workflows
 
-Eight worked examples ship with Flowcode, in `samples/`. They are included in the
-release archives too, so an unpacked release runs them with no further downloads.
+Eight worked examples live in this wiki, under [`examples/`](examples).
+Each directory holds one `.fc` file and a README explaining it. The
+[playground](https://github.com/tayyebi/flowcode-playground) runs them with
+no toolchain at all — paste one into a project and press Run.
 
-Each directory holds one `.fc` file and a README explaining it.
-
-## Running them
+## Running them locally
 
 ```bash
-fcc samples/hello-world/hello.fc hello.fcb
+git clone https://github.com/tayyebi/flowcode.wiki.git
+fcc flowcode.wiki/examples/hello-world/hello.fc hello.fcb
 flowcode run hello.fcb
 ```
 
-From a source checkout, compile all of them at once:
-
-```bash
-make test-samples
-```
-
-```
-=== Flowcode Sample Workflows ===
-
-  PASS: approval-chain-escalation/approval.fc compiles and runs
-  PASS: customer-onboarding/onboarding.fc compiles and runs
-  ...
-=== Results: 8/8 samples passed ===
-```
-
-That check is what keeps the examples honest: every one of them compiles and
-executes with the shipped binaries.
-
 ## Suggested reading order
 
-**1. [`hello-world`](https://github.com/tayyebi/flowcode/tree/main/samples/hello-world)** — two instructions, no plugins. Start here to confirm your
+**1. [`hello-world`](examples/hello-world) — two instructions, no plugins. Start here to confirm your
 binaries work.
 
-**2. [`url-to-markdown`](https://github.com/tayyebi/flowcode/tree/main/samples/url-to-markdown)** — a form takes a website address, the workflow fetches
+**2. [`url-to-markdown`](examples/url-to-markdown) — a form takes a website address, the workflow fetches
 the page, strips the HTML tags and page furniture, and stores the Markdown. The
 smallest realistic "human input → work → persisted result" shape.
 
-**3. [`customer-onboarding`](https://github.com/tayyebi/flowcode/tree/main/samples/customer-onboarding)** — the guided tour: validation, human review,
+**3. [`customer-onboarding`](examples/customer-onboarding) — the guided tour: validation, human review,
 branching, loops, parallel work, state storage, and event emission in one file.
 
 After those, the remaining five are variations on patterns rather than new
@@ -97,7 +80,7 @@ See [Current Limitations](Current-Limitations).
 Copy a directory and edit it:
 
 ```bash
-cp -r samples/url-to-markdown my-workflow
+cp -r flowcode.wiki/examples/url-to-markdown my-workflow
 cd my-workflow
 ```
 
