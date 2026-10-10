@@ -45,7 +45,6 @@ gets you from nothing to a workflow of your own.
 | [Running Workflows](Running-Workflows) | Using `flowcode run`, strict mode, exit codes |
 | [Plugins and Integrations](Plugins-and-Integrations) | Making a workflow do real work |
 | [Errors and Troubleshooting](Errors-and-Troubleshooting) | Every error code, and what to do about it |
-| [Sample Workflows](Sample-Workflows) | The shipped examples, and what each one teaches |
 | [Current Limitations](Current-Limitations) | What the language does not do yet — **read this before you build anything real** |
 | [FAQ](FAQ) | Short answers to common questions |
 

@@ -190,4 +190,3 @@ and a `match` or `loop` whose jump target lands past the end of the program.
 - **[Current Limitations](Current-Limitations)** — read before building anything
   you intend to rely on. `match` does not yet branch and `loop` does not yet
   iterate, and you want to know that now rather than later.
-- **[Sample Workflows](Sample-Workflows)** — eight worked examples.

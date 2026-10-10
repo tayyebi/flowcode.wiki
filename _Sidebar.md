@@ -8,7 +8,6 @@
 **Writing workflows**
 - [Language Guide](Language-Guide)
 - [Execution Model](Execution-Model)
-- [Sample Workflows](Sample-Workflows)
 
 **Tools**
 - [The Compiler](The-Compiler)

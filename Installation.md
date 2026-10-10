@@ -27,11 +27,10 @@ tar -xzf flowcode-v0.1.0-darwin-arm64.tar.gz
 cd flowcode-v0.1.0-darwin-arm64
 ```
 
-Each archive contains `fcc`, `flowcode`, and a copy of `samples/`, so it runs
-the examples without any further downloads:
+Each archive contains `fcc` and `flowcode`, ready to run:
 
 ```bash
-./fcc samples/hello-world/hello.fc hello.fcb
+./fcc hello.fc hello.fcb
 ./flowcode run hello.fcb
 ```
 
