@@ -11,26 +11,22 @@ Nothing in Flowcode itself opens a socket or writes a file.
 
 ## The default: harmless stubs
 
-The `flowcode` CLI pre-registers no-I/O stubs for the standard integration names:
+The `flowcode` CLI pre-registers no-I/O stubs for the four standard app
+names:
 
-| Family | Names |
-|--------|-------|
-| HTTP | `http.get`, `http.post`, `http.put`, `http.delete` |
-| Email | `email.send` |
-| CRM | `crm.addNote`, `crm.createCustomer` |
-| Storage | `storage.upload` |
-| Forms | `form.render`, `form.submit` |
-| AI | `ai.generate`, `ai.extract` |
-| Memory | `memory.fetch`, `memory.store` |
-| MQTT | `mqtt.publish`, `mqtt.subscribe` |
-| Webhook | `webhook` |
+| App | Name |
+|-----|------|
+| Mail | `MailApp.sendEmail`, `MailApp.read` |
+| HTTP | `UrlFetchApp.fetch` |
+| Logging | `Logger.log` |
 
-Each one logs the call and returns the incoming token unchanged. That is the
-whole implementation. They exist so workflows written against the standard names
-run end to end with no credentials, no network, and no side effects.
+Each one logs the call and returns the incoming token unchanged. That is
+the whole implementation. They exist so workflows written against the
+standard names run end to end with no credentials, no network, and no side
+effects.
 
-**That list is exact.** `http.patch` is not stubbed. `slack.send` is not stubbed.
-Your own `acme.doThing` is not stubbed. Calling an unstubbed name halts the run
+**That list is exact.** Anything else — `slack.send`, your own
+`acme.doThing` — is not stubbed. Calling an unstubbed name halts the run
 with `FC_ERR_PLUGIN_NOT_FOUND`, with or without `--strict`.
 
 To turn the stubs off entirely, run with [`--strict`](Running-Workflows#strict-mode).
@@ -54,10 +50,15 @@ returns a descriptor listing the names it provides.
 #include "flowcode.h"
 #include <string.h>
 
-static fc_plugin_result_t http_get(const fc_token_t *in, fc_token_t *out) {
-    /* `in` is the current token. Do the real work here. */
+static fc_plugin_result_t http_get(const fc_call_t *call, fc_token_t *out) {
+    /* call->params carries the compiled key=value lines; call->token is the
+     * current token (the fallback when a param is absent). */
+    const char *url = NULL;
+    for (size_t i = 0; call->params && call->params[i].key; i++) {
+        if (strcmp(call->params[i].key, "url") == 0) url = call->params[i].value;
+    }
     static char body[4096];
-    size_t len = fetch_url_somehow(body, sizeof(body));   /* your code */
+    size_t len = fetch_url_somehow(url ? url : token_text(call->token), body, sizeof(body));
     if (len == 0) return FC_PLUGIN_ERR;                   /* halts the run */
 
     out->value = body;
@@ -68,7 +69,7 @@ static fc_plugin_result_t http_get(const fc_token_t *in, fc_token_t *out) {
 }
 
 static fc_plugin_export_t exports[] = {
-    { "http.get", http_get },
+    { "UrlFetchApp.fetch", http_get },
 };
 
 static fc_plugin_descriptor_t descriptor = {
@@ -92,25 +93,29 @@ On macOS, `-dynamiclib -o libhttp.dylib`.
 ### The plugin contract
 
 ```c
-fc_plugin_result_t (*fc_plugin_call_fn)(const fc_token_t *in, fc_token_t *out);
+typedef fc_plugin_result_t (*fc_plugin_call_fn)(const fc_call_t *call, fc_token_t *out);
 ```
 
-That is the entire interface. Note what is *not* in it: **there is no parameter
-argument.** A plugin receives the current token and nothing else.
+A plugin receives everything about the invocation in `fc_call_t`:
 
-This is why `url = "https://example.com"` in your source does not reach the
-plugin — the compiler discards it, and even if it did not, the ABI has nowhere to
-put it. A plugin that needs configuration must get it from the token, from
-environment variables, or from the host program that registered it.
+- `call->name` — the dotted name the workflow called
+- `call->token` — the current token (may be NULL if nothing produced one)
+- `call->params` — the compiled `key = value` lines under the call,
+  NULL-terminated; NULL when there were none. A missing param means "the
+  token is the value".
+- `call->host` — the opaque pointer the host installed with
+  `fc_vm_set_host`, for bridges and closures.
+
+Return `FC_PLUGIN_OK` on success, `FC_PLUGIN_ERR` to fail. A failure halts
+the run with `FC_ERR_PLUGIN_CALL`.
 
 Rules for the output token:
 
-- Return `FC_PLUGIN_OK` on success, `FC_PLUGIN_ERR` to fail. A failure halts the
-  run with `FC_ERR_PLUGIN_CALL`.
 - `out->value` must stay alive for the rest of the run. The VM does not copy it.
   Static buffers, or memory owned by your host program, are the safe choices; a
   stack buffer is not.
-- `in` may be `NULL` if nothing has produced a token yet. Check it.
+- Leaving `out->value == NULL` keeps the token unchanged — a logger's
+  pass-through.
 
 ### A call's output becomes the next token
 
@@ -239,10 +244,9 @@ fail with `FC_ERR_MISSING_TOKEN` unless you call `fc_vm_set_default_token`.
 data means agreeing on a format — JSON is the obvious choice — and every plugin
 parsing and re-serializing it.
 
-**Do not expect configuration to come from the workflow.** Until call parameters
-are compiled in, everything a plugin needs must come from the token or from the
-host. In practice this means one plugin per concrete job — `fetch.product_page`
-rather than a general `http.get` you hoped to configure with a `url` parameter.
+**Configuration now comes from the workflow.** The `key = value` lines under
+a call are compiled in and delivered via `call->params`. Credentials and other
+secrets still belong to the host — never paste them into workflow source.
 
 **Expect to write the host.** The CLI validates workflows. Running them for real
 is a program you write.
@@ -253,10 +257,9 @@ The repository ships one real, loadable plugin library —
 [`plugins/os/`](https://github.com/tayyebi/flowcode/tree/main/plugins/os) —
 built from two primitives: `os.print` writes the token to stdout, and `os.exec`
 runs the token's text as a shell command and captures its output. `http.get`
-and `webhook` are assembled on top of `os.exec`: `http.get` shells out to
-`curl`, falling back to `wget`, falling back to `python3`, whichever is on
-`PATH`; `webhook` does the same with `nc` and `python3` to wait for one
-incoming request.
+is assembled on top of `os.exec`: it shells out to `curl`, falling back to
+`wget`, falling back to `python3`, whichever is on `PATH` — taking its URL
+from the `url` param when present, the token otherwise.
 
 It is not linked into `flowcode` — build it separately with `make plugins` and
 load it explicitly, exactly as shown above. See its README for why, and for the

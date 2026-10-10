@@ -109,16 +109,11 @@ trigger:
 end
 ```
 
-Describes what starts this workflow. The `trigger:` line itself compiles to
-nothing, but note that **`webhook` inside it does compile to a call
-instruction** — it is treated as a plugin call like any other. Under the CLI's
-built-in stubs that call is a harmless no-op.
-
-Flowcode has no built-in scheduler or listener. Nothing in the runtime reads a
-trigger block and starts serving HTTP. Actually triggering a workflow is the host
-application's job.
-
-`cron` and `schedule` are recognized as keywords and likewise compile to nothing.
+Describes what starts this workflow. **Compiles to nothing** — the `webhook`
+line is a recognized no-op keyword, exactly like `cron` and `schedule`.
+Flowcode has no built-in scheduler or listener; actually triggering a
+workflow is the host application's job (the playground's triggers and public
+deploy URLs are the listener).
 
 ---
 
@@ -207,24 +202,23 @@ The store is **in-memory and per-run**. See [Execution Model](Execution-Model).
 Any dotted name is a call:
 
 ```
-step page:
-    http.get
-        url = "https://example.com"
-        accept = "text/html"
+step notify:
+    MailApp.sendEmail
+        to = "alice@example.com"
+        subject = "Order shipped"
+        body = "It is on the way."
 end
 ```
 
-Compiles to **`FC_OP_CALL`** carrying the name `http.get`.
+Compiles to **`FC_OP_CALL`** carrying the name plus the `key = value`
+parameter lines that follow it, NUL-separated in the arg blob. Uppercase
+letters are fine (`MailApp.sendEmail`), so the standard app names read the
+same way their Apps Script counterparts do.
 
-**The parameters do not reach the bytecode.** `url` and `accept` are discarded by
-the compiler — the instruction is nothing but the name. A plugin has no way to
-read `url = "https://example.com"`; if it needs that address, the address has to
-be *in the token*, not in the source's parameters. See
-[Plugins and Integrations](Plugins-and-Integrations) for what this means in
-practice.
-
-**The plugin's return value does become the next token**, the same as
-`transform`:
+**Parameters reach the plugin.** `to`, `subject`, and `body` are compiled
+into the instruction and delivered to the plugin through the call ABI. A
+param the call omitted falls back to the current token — an `emit`-then-call
+style still works:
 
 ```
 step url:
@@ -233,32 +227,20 @@ step url:
 end
 
 step page:
-    http.get        ← whatever the plugin returns is now the token
-end
-
-step saved:
-    store set
-        key = "page"
+    UrlFetchApp.fetch      ← no `url` param: the token is the URL
 end
 ```
 
-The built-in stubs make this easy to miss: since a stub always echoes the token
-it was given, a call to `http.get` under the default CLI plugins looks like a
-no-op — it is, until a real plugin is loaded. See
-[Plugins and Integrations](Plugins-and-Integrations) for a working `http.get`.
+**The plugin's return value does become the next token**, the same as
+`transform`. An app that has nothing to return (a logger, say) can leave the
+token untouched.
 
-The name must contain a dot. `webhook` is the one exception, accepted bare
-because it is the standard trigger name.
-
-A call to a name with no registered plugin halts the run:
+The name must contain a dot. A call to a name with no registered plugin
+halts the run:
 
 ```
 error: workflow failed at instruction 0: FC_ERR_PLUGIN_NOT_FOUND — acme.doThing
 ```
-
-This happens for your own plugin names even without `--strict` — the built-in
-stubs only cover the standard integration names listed in
-[Plugins and Integrations](Plugins-and-Integrations).
 
 ### `transform` — reshape the value
 
@@ -469,19 +451,20 @@ Use it to express that ordering does not matter. Do not use it expecting speed.
 |--------|-------------|-------|
 | `use X` | — | Documentation |
 | `workflow: X` | — | Documentation |
-| `trigger:` | — | But `webhook` inside compiles to a call |
+| `trigger:` | — | Documentation |
 | `step X:` | — | Label only; must be unique |
 | `end` | — | Block close |
 | `emit` | `FC_OP_EMIT` | Uses `value`; defaults to `complete` |
 | `store` | `FC_OP_STORE` | Uses `key`; defaults to `last_token` |
-| `a.b` | `FC_OP_CALL` | Params discarded; result becomes token; missing plugin halts |
-| `transform X` | `FC_OP_TRANSFORM` | Params discarded; result becomes token; missing plugin passes through |
+| `a.b` | `FC_OP_CALL` | Params compile in; result becomes token; missing plugin halts |
+| `transform X` | `FC_OP_TRANSFORM` | Params compile in; result becomes token; missing plugin passes through |
 | `await` | `FC_OP_AWAIT` | Does not actually suspend |
 | `match X` | `FC_OP_ROUTE` | Jumps to next instruction; does not branch |
 | `loop X in Y` | `FC_OP_LOOP` | Jumps to next instruction; does not iterate |
 | `on_error X` | `FC_OP_STORE` | Records intent only |
 | `stop` | — | Discards the rest of the current branch |
 | `parallel:` | — | Runs sequentially |
+| `webhook` | — | Trigger documentation; the host listens, never the core |
 | `cron`, `schedule` | — | Documentation |
 | `continue`, `break` | — | Documentation |
 | `else`, `default` | — | Documentation |
